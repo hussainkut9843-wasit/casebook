@@ -482,7 +482,7 @@ async function buildDeck(c){
       }catch(e){missed++}
     }
   }
-  return {blob:await ppt.write({outputType:"blob"}),missed};
+  return {blob:new Blob([await ppt.write({outputType:"blob"})],{type:"application/vnd.openxmlformats-officedocument.presentationml.presentation"}),missed};
 }
 $("pptx").onclick=async()=>{
   const b=$("pptx"),c=current;b.disabled=true;b.textContent="Building…";$("verr").textContent="";

@@ -62,6 +62,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0;overflow-wrap:anywhere}
 <div class="row"><div class="grow"><div class="label">Date</div><input type="date" id="date"></div>
 <div class="grow"><div class="label">Age</div><input type="text" id="age"></div>
 <div class="grow"><div class="label">Sex</div><select id="sex"><option value="">—</option><option>Male</option><option>Female</option></select></div></div>
+<div id="voicecard" class="card"><div id="voicemsg" class="mute">Offline voice (English): download once with internet, about 100 MB.</div>
+<button type="button" id="voiceget">Download offline voice</button></div>
 <div id="dictbar" class="row" style="margin-top:14px" hidden><span class="mute">Voice language</span><select id="lang" class="grow"><option value="en">English</option><option value="ar">العربية</option></select></div>
 <div id="dicterr" class="mute"></div>
 <div id="nodict" class="mute" style="margin-top:14px">To dictate, tap a box and use the microphone on your phone keyboard. Offline voice typing depends on your keyboard settings.</div>
@@ -90,14 +92,14 @@ const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
 let db,assets,dict,dl,base,cases=[],filter="All",current=null,editing=null,media=[],removed=[],target=null,pendingKey="",staged=[],dirty=false,busy=false;
 
-function show(id){for(const s of ["list","saved","form","view"])$(s).hidden=s!==id;if(id!=="form")stopDict();scrollTo(0,0)}
+function show(id){for(const s of ["list","saved","form","view"])$(s).hidden=s!==id;if(id!=="form"){stopDict();stopVoice(false)}scrollTo(0,0)}
 DEPTS.forEach(d=>{$("dept").append(el("option",d));$("mdept").append(el("option",d))});
 FIELDS.forEach(([k,n])=>{
   const h=el("div",null,"label");h.append(el("span",n));
   const b=el("button","🎤 Speak","mic");b.type="button";b.hidden=true;b.dataset.k=k;
   const t=el("textarea");t.id="f_"+k;t.dir="auto";h.append(b);const a=el("div",null,"att");a.dataset.k=k;$("fields").append(h,t,a);
   b.onclick=()=>{
-    if(!dict)return;
+    if(!dict||(dict.busy&&dict.busy()))return;
     if(dict.active()){const same=target===t;dict.stop();if(same)return}
     target=t;$("err").textContent="";
     dict.start({language:$("lang").value}).catch(e=>{if(e.code!=="stopped")$("err").textContent="Voice typing did not start ("+e.code+"). Use your keyboard microphone."});
@@ -110,10 +112,12 @@ function attachBox(box){
     b.onclick=()=>{if(!$("consent").checked){$("err").textContent="";$("consentbox").scrollIntoView({block:"center"});$("consentbox").style.borderColor="var(--bad)";return}
       pendingKey=k;inp==="cfile"?openCam():$(inp).click()};
     r.append(b)}
+  const v=el("button","🎙 Voice note","mic");v.type="button";v.onclick=()=>toggleVoice(k,v);r.append(v);
   box.append(r,el("div",null,"tray"),el("div",null,"thumbs"),el("div",null,"msg"));
 }
 document.querySelectorAll(".att").forEach(attachBox);
 $("consent").onchange=()=>$("consentbox").style.borderColor="";
+const tagFor=m=>m.type.startsWith("video")?"video":m.type.startsWith("audio")?"audio":"img";
 const keyOf=m=>FIELDS.some(f=>f[0]===m.k)?m.k:"";
 const boxFor=k=>document.querySelector('.att[data-k="'+k+'"]');
 let specs=[];
@@ -166,7 +170,7 @@ $("shot").onclick=()=>{
   c.toBlob(blob=>{if(!blob)return;staged.push({k,blob,type:blob.type,url:URL.createObjectURL(blob),on:true});dirty=true;renderTray()},"image/jpeg",.88);
 };
 $("camdone").onclick=closeCam;
-document.addEventListener("visibilitychange",()=>{if(document.hidden)closeCam()});
+document.addEventListener("visibilitychange",()=>{if(document.hidden){closeCam();stopVoice()}});
 // Voice to text through the browser's own speech recognition (needs internet in Chrome).
 function speechDict(){
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -185,13 +189,90 @@ function speechDict(){
     async start(o){lang=o.language;$("dicterr").textContent="";on=true;try{listen()}catch(e){end();throw e}state({state:"listening"})},
     async stop(){if(rec){const r=rec;end();r.abort()}}};
 }
-function stopDict(){if(dict&&dict.active())dict.stop()}
+// Voice notes: recorded on the phone, no internet needed.
+let voice=null;
+async function toggleVoice(k,btn){
+  if(voice){const same=voice.btn===btn;await stopVoice();if(same)return}
+  const msg=boxFor(k).querySelector(".msg");msg.textContent="";
+  try{
+    if(dict&&dict.active())await dict.stop();
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    if($("form").hidden||voice){stream.getTracks().forEach(t=>t.stop());return}
+    const rec=new MediaRecorder(stream),parts=[],v={btn,rec,keep:true};
+    rec.ondataavailable=e=>{if(e.data.size)parts.push(e.data)};
+    v.done=new Promise(ok=>rec.onstop=()=>{
+      stream.getTracks().forEach(t=>t.stop());btn.textContent="🎙 Voice note";btn.classList.remove("on");if(voice===v)voice=null;
+      if(v.keep&&parts.length){const type="audio/"+(rec.mimeType.includes("mp4")?"mp4":"webm"),blob=new Blob(parts,{type});
+        media.push({k,blob,type,url:URL.createObjectURL(blob)});dirty=true;renderThumbs()}
+      ok();
+    });
+    voice=v;rec.start();btn.textContent="⏹ Stop recording";btn.classList.add("on");
+  }catch(e){msg.textContent="The microphone did not start. Allow the microphone for this site."}
+}
+function stopVoice(keep=true){if(!voice)return Promise.resolve();const v=voice;v.keep=keep;if(v.rec.state!=="inactive")v.rec.stop();return v.done}
+// Offline voice: record on the phone, then turn it into text with a downloaded model.
+let stt=null,sttId=0;const sttWait=new Map();
+function askStt(audio){
+  if(!stt){
+    stt=new Worker("stt-worker.js",{type:"module"});
+    stt.onmessage=({data:d})=>{
+      if(d.type==="progress"){if(!localStorage.getItem("voice"))$("voicemsg").textContent="Downloading… "+d.mb+" MB";return}
+      const w=sttWait.get(d.id);sttWait.delete(d.id);if(w)d.type==="done"?w.ok(d.text):w.no(new Error(d.message))};
+    stt.onerror=()=>{for(const w of sttWait.values())w.no(new Error("worker failed"));sttWait.clear();stt=null};
+  }
+  return new Promise((ok,no)=>{const id=++sttId;sttWait.set(id,{ok,no});stt.postMessage({id,audio},audio?[audio.buffer]:[])});
+}
+function localDict(){
+  let rec=null,stream=null,status="idle",final=()=>{},state=()=>{},job=null,dest=null,gen=0;
+  const set=v=>{status=v;state({state:v})};
+  const release=()=>{if(stream)stream.getTracks().forEach(t=>t.stop());stream=null};
+  const fail=m=>{$("err").textContent=$("dicterr").textContent=m};
+  return{active:()=>status!=="idle",busy:()=>status==="writing",onFinal:f=>final=f,onState:f=>state=f,
+    async start(){
+      const g=++gen;dest=target;$("dicterr").textContent="";status="listening";
+      try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}
+      catch(e){status="idle";fail("Allow the microphone for this site, then tap Speak again.");return}
+      if(g!==gen){release();return}
+      const parts=[];rec=new MediaRecorder(stream);rec.ondataavailable=e=>parts.push(e.data);rec.parts=parts;rec.start();set("listening");
+    },
+    stop(){
+      if(status==="writing")return job;
+      if(!rec){gen++;set("idle");return Promise.resolve()}
+      const r=rec,g=gen,to=dest;rec=null;set("writing");
+      job=(async()=>{
+        try{
+          await new Promise(ok=>{r.onstop=ok;r.stop()});release();
+          const ctx=new AudioContext({sampleRate:16000});
+          const buf=await ctx.decodeAudioData(await new Blob(r.parts,{type:r.mimeType}).arrayBuffer());ctx.close();
+          const text=(await askStt(new Float32Array(buf.getChannelData(0)))).replace(/\[[^\]]*\]|\([^)]*\)/g,"").trim();
+          if(g===gen){if(text)final({text:" "+text,dest:to});else fail("No speech was heard. Try again, closer to the phone.")}
+        }catch(e){release();fail("Voice could not be turned into text ("+e.message+").")}
+        finally{if(g===gen)set("idle")}
+      })();
+      return job;
+    },
+    cancel(){gen++;if(rec){rec.stop();rec=null}release();set("idle")}};
+}
+function useLocalVoice(){
+  stopDict();dict=localDict();setupDict();
+  $("dictbar").hidden=true;$("voiceget").hidden=true;$("voicemsg").textContent="Offline voice is ready (English). Tap Speak, talk, then Stop.";
+}
+$("voiceget").onclick=async()=>{
+  $("voiceget").disabled=true;$("voicemsg").textContent="Downloading… keep this page open.";
+  try{
+    if(!navigator.serviceWorker.controller)await new Promise(ok=>{navigator.serviceWorker.addEventListener("controllerchange",ok,{once:true});setTimeout(ok,5000)});
+    await askStt(null);localStorage.setItem("voice","1");
+    if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+    useLocalVoice();
+  }catch(e){$("voiceget").disabled=false;$("voicemsg").textContent="Download failed ("+e.message+"). Check the internet and try again."}
+};
+function stopDict(){if(dict&&dict.active())(dict.cancel||dict.stop)()}
 function setupDict(){
   document.querySelectorAll(".mic").forEach(b=>b.hidden=false);$("dictbar").hidden=false;$("nodict").hidden=true;
-  dict.onFinal(({text})=>{if(!target)return;target.value+=target.value?text:text.trimStart();dirty=true});
-  dict.onState(({state})=>document.querySelectorAll(".mic").forEach(b=>{
+  dict.onFinal(({text,dest})=>{const t=dest||target;if(!t||!text)return;t.value+=t.value?text:text.trimStart();dirty=true});
+  dict.onState(({state})=>document.querySelectorAll(".mic[data-k]").forEach(b=>{
     const on=state!=="idle"&&target&&target.id==="f_"+b.dataset.k;
-    b.classList.toggle("on",!!on);b.textContent=on?"⏹ Stop":"🎤 Speak"}));
+    b.classList.toggle("on",!!on);b.textContent=on?(state==="writing"?"⏳ Writing…":"⏹ Stop"):"🎤 Speak"}));
 }
 
 // dep and sp say which window is open; null means not chosen yet.
@@ -274,7 +355,7 @@ function renderTray(){
 function renderThumbs(){
   renderTray();
   document.querySelectorAll(".att .thumbs").forEach(x=>x.textContent="");
-  media.forEach((m,i)=>{const box=boxFor(keyOf(m)).querySelector(".thumbs");const e=el(m.type.startsWith("video")?"video":"img");e.src=m.id?mediaUrl(m.id):m.url;if(e.tagName==="VIDEO")e.controls=true;
+  media.forEach((m,i)=>{const box=boxFor(keyOf(m)).querySelector(".thumbs");const e=el(tagFor(m));e.src=m.id?mediaUrl(m.id):m.url;if(e.tagName!=="IMG")e.controls=true;if(e.tagName==="AUDIO")e.style.width="100%";
     const r=el("button","Remove");r.onclick=()=>{if(m.id)removed.push(m.id);media.splice(i,1);dirty=true;renderThumbs()};box.append(e,r)});
 }
 // Redrawing a photo shrinks it and drops location and device data.
@@ -307,6 +388,7 @@ $("save").onclick=async()=>{
   if(busy)return;
   if(!db){$("err").textContent="Storage is not available. Open the link in Chrome.";return}
   if(!$("title").value.trim()&&!$("f_complaint").value.trim()){$("err").textContent="Add a title or chief complaint.";return}
+  await stopVoice();
   if(staged.length){$("err").textContent="Some photos are waiting. Tap Insert selected or Discard all first.";return}
   busy=true;$("save").textContent="Saving…";$("save").disabled=true;$("err").textContent="";
   try{
@@ -338,7 +420,7 @@ function openCase(c){
     if(!text&&!files.length)return;
     const box=el("div",null,"card");box.append(el("strong",n));
     if(text){const p=el("pre",text);p.dir="auto";box.append(p)}
-    files.forEach(m=>{const e=el(m.type.startsWith("video")?"video":"img");e.src=mediaUrl(m.id);if(e.tagName==="VIDEO")e.controls=true;box.append(e)});
+    files.forEach(m=>{const e=el(tagFor(m));e.src=mediaUrl(m.id);if(e.tagName!=="IMG")e.controls=true;if(e.tagName==="AUDIO")e.style.width="100%";box.append(e)});
     d.append(box)});
   $("pptx").hidden=!dl;
   show("view");
@@ -385,7 +467,7 @@ async function buildDeck(c){
   for(const [k,name] of [...FIELDS,["","Other photos and videos"]]){
     if(k&&c[k])chunks(c[k]).forEach((t,i)=>slide(name+(i?" (continued)":"")).addText(t,{x:.6,y:1.4,w:12.1,h:5.7,fontSize:22,valign:"top",...txt(t)}));
     // One slide per file: section name in a side panel, the photo or video beside it.
-    for(const m of (c.media||[]).filter(m=>keyOf(m)===k)){
+    for(const m of (c.media||[]).filter(m=>keyOf(m)===k&&!m.type.startsWith("audio"))){
       try{
         const isVideo=m.type.startsWith("video");
         if(isVideo&&m.type!=="video/mp4"){missed++;continue}
@@ -469,5 +551,5 @@ start().catch(()=>{
   $("local").textContent="This browser cannot save cases here. Open it in Chrome (not in private mode).";
   $("local").style.color="var(--bad)";$("new").disabled=true;$("state").textContent="Storage is not available.";
 });
-dict=speechDict();if(dict)setupDict();
+if(localStorage.getItem("voice"))useLocalVoice();else{dict=speechDict();if(dict)setupDict()}
 </script></body></html>

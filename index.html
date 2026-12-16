@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Case Book</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><meta name="theme-color" content="#0b6e69">
+<meta name="claude:search" content="Case Book is a clinical case logbook for doctors and medical students. Save de-identified cases under Internal Medicine, Surgery, Obstetrics and Gynaecology or Pediatrics, dictate notes as text, attach photos and videos, then search and export them.">
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--ink:#14212b;--mute:#5b6b78;--line:#d8dfe5;--acc:#0b6e69;--accink:#fff;--bad:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#0f161b;--card:#18222a;--ink:#e8eef2;--mute:#9db0bd;--line:#2c3a45;--acc:#4fc3b8;--accink:#06211f;--bad:#ff8a80}}
+:root[data-theme=light]{--bg:#f4f6f8;--card:#fff;--ink:#14212b;--mute:#5b6b78;--line:#d8dfe5;--acc:#0b6e69;--accink:#fff;--bad:#b3261e}
+:root[data-theme=dark]{--bg:#0f161b;--card:#18222a;--ink:#e8eef2;--mute:#9db0bd;--line:#2c3a45;--acc:#4fc3b8;--accink:#06211f;--bad:#ff8a80}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:14px 14px 40px}
+h1{font-size:22px;margin:4px 0 12px}
+button,input,select,textarea{font:inherit;color:inherit;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:10px 12px}
+button{cursor:pointer}.pri{background:var(--acc);color:var(--accink);border-color:var(--acc);font-weight:600}
+input[type=text],input[type=date],input[type=search],textarea,select{width:100%;min-width:0}
+textarea{min-height:76px;resize:vertical}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>.grow{flex:1;min-width:0}
+.chips{margin:10px 0}.chips button{padding:6px 12px;border-radius:99px}.chips button.on{background:var(--acc);color:var(--accink);border-color:var(--acc)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0;display:block;width:100%;text-align:left}
+.mute{color:var(--mute);font-size:14px}.label{display:flex;justify-content:space-between;align-items:center;margin:14px 0 4px;font-weight:600;gap:8px}
+.mic{padding:4px 10px;font-weight:400;font-size:14px}.mic.on{background:var(--bad);color:#fff;border-color:var(--bad)}
+img,video{max-width:100%;border-radius:10px;display:block;margin:8px 0 4px}
+pre{white-space:pre-wrap;font:inherit;margin:0;overflow-wrap:anywhere}
+.tray .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}.tray label{position:relative;display:block}.tray img{width:100%;aspect-ratio:1;object-fit:cover;margin:0}.tray input{position:absolute;top:6px;left:6px;width:22px;height:22px}
+.chips button.on{background:var(--acc)}summary{cursor:pointer}#saved input[type=search]{margin-top:10px}button.folder{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:18px 14px}details.card .card{margin:8px 0}
+.warn{border-left:4px solid var(--acc)}.msg{color:var(--bad);margin:10px 0}
+</style></head><body><main>
+
+<section id="list">
+<h1>Case Book</h1>
+<button class="pri" id="new" style="width:100%">＋ New case</button>
+<div class="card warn mute" id="local">Your cases are saved <strong>only in this browser on this phone</strong>. Nobody else can see them. Clearing browser data or losing the phone deletes them, so save a backup often. <span dir="rtl" style="display:block">حالاتك محفوظة في هذا المتصفح على هاتفك فقط. مسح بيانات المتصفح يحذفها.</span></div>
+<div class="row" style="margin:8px 0"><button id="backup" class="grow">⬇ Save backup</button><button id="restore" class="grow">⬆ Restore backup</button></div>
+<input type="file" id="rsfile" accept=".json,application/json" hidden><div class="msg" id="bmsg" role="status"></div>
+<button class="pri" id="tosaved" style="width:100%;margin-top:4px">📁 Saved cases</button>
+<details class="card" id="manage"><summary><strong>My specialties / categories</strong></summary>
+<div class="label">Department</div><select id="mdept"></select>
+<div class="row" style="margin-top:8px"><input type="text" id="mname" class="grow" placeholder="Write a specialty or category"><button type="button" class="pri" id="madd">Add</button></div>
+<div id="mlist"></div><div class="msg" id="merr" role="alert"></div></details>
+</section>
+
+<section id="saved" hidden>
+<div class="row"><button id="home">← Back</button><h1 class="grow" id="stitle" dir="auto" style="margin:0">Saved cases</h1></div>
+<div class="row chips" id="modes"><button id="bybranch" class="on">By branch</button><button id="bydate">By date added</button></div>
+<input type="search" id="q" placeholder="Search diagnosis, complaint, tag…">
+<div id="state" class="mute" style="margin-top:10px">Loading your cases…</div>
+<div id="cases"></div>
+<div class="row"><button id="export" hidden>Export text of all cases</button></div>
+</section>
+
+<section id="form" hidden>
+<div class="row"><button id="cancel">← Back</button><h1 class="grow" id="ftitle" style="margin:0">New case</h1></div>
+<div class="card warn mute">Do not record names, phone numbers, addresses or file numbers. Hide faces, name bands and labels. Get consent and follow your hospital's rules before any photo or video.</div>
+<div class="label">Department</div><select id="dept"></select>
+<div class="label">Specialty / category</div><select id="spec"></select>
+<div class="row" style="margin-top:6px"><input type="text" id="quickspec" class="grow" placeholder="Write a new one"><button type="button" id="quickadd">Add</button></div>
+<div class="label">Case title / diagnosis</div><input type="text" id="title">
+<div class="label">Hospital (optional)</div><input type="text" id="hospital" dir="auto">
+<div class="row"><div class="grow"><div class="label">Date</div><input type="date" id="date"></div>
+<div class="grow"><div class="label">Age</div><input type="text" id="age"></div>
+<div class="grow"><div class="label">Sex</div><select id="sex"><option value="">—</option><option>Male</option><option>Female</option></select></div></div>
+<div id="dictbar" class="row" style="margin-top:14px" hidden><span class="mute">Voice language</span><select id="lang" class="grow"><option value="en">English</option><option value="ar">العربية</option></select></div>
+<div id="nodict" class="mute" style="margin-top:14px">To dictate, tap a box and use the microphone on your phone keyboard. Offline voice typing depends on your keyboard settings.</div>
+<div id="consentbox" class="card"><label class="row mute"><input type="checkbox" id="consent"> Consent obtained and patient not identifiable (needed for photos and videos)</label>
+<div class="mute">Video: MP4 or WebM, up to 32 MB each.</div></div>
+<div id="fields"></div>
+<input type="file" id="pfile" accept="image/*" multiple hidden><input type="file" id="vfile" accept="video/mp4,video/webm" multiple hidden><input type="file" id="cfile" accept="image/*" capture="environment" hidden><input type="file" id="rfile" accept="video/*" capture="environment" hidden>
+<div class="label">Tags</div><input type="text" id="tags" placeholder="e.g. rare sign, teaching, follow up">
+<div class="label">Other photos and videos</div><div class="att" data-k=""></div>
+<div class="msg" id="err" role="alert"></div>
+<button class="pri" id="save" style="width:100%">Save case</button>
+</section>
+
+<section id="view" hidden>
+<div class="row"><button id="back">← Back</button><span class="grow"></span><button id="edit">Edit</button><button id="del">Delete</button></div>
+<div id="detail"></div><button class="pri" id="pptx" style="width:100%" hidden>Export as PowerPoint</button><div class="msg" id="verr" role="alert"></div>
+</section>
+</main>
+<div id="cam" hidden><video id="camv" playsinline muted></video>
+<div class="row"><span id="camn" class="grow"></span><button type="button" class="pri" id="shot">⬤ Capture</button><button type="button" id="camdone">Done</button></div></div>
+<style>#cam{position:fixed;inset:0;z-index:9;background:#000;color:#fff;display:flex;flex-direction:column;padding:12px;gap:10px}#camv{flex:1;min-height:0;width:100%;object-fit:contain;margin:0}#cam button{padding:16px 20px}#camdone{background:#fff;color:#000}</style>
+<script>
+const DEPTS=["Internal Medicine","Surgery","Obs & Gyn","Pediatrics"];
+const FIELDS=[["complaint","Chief complaint"],["history","History"],["exam","Examination"],["ix","Investigations"],["plan","Management / outcome"],["learn","Learning points"]];
+const $=id=>document.getElementById(id);
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
+let db,assets,dict,dl,base,cases=[],filter="All",current=null,editing=null,media=[],removed=[],target=null,pendingKey="",staged=[],dirty=false,busy=false;
+
+function show(id){for(const s of ["list","saved","form","view"])$(s).hidden=s!==id;if(id!=="form")stopDict();scrollTo(0,0)}
+DEPTS.forEach(d=>{$("dept").append(el("option",d));$("mdept").append(el("option",d))});
+FIELDS.forEach(([k,n])=>{
+  const h=el("div",null,"label");h.append(el("span",n));
+  const b=el("button","🎤 Speak","mic");b.type="button";b.hidden=true;b.dataset.k=k;
+  const t=el("textarea");t.id="f_"+k;t.dir="auto";h.append(b);const a=el("div",null,"att");a.dataset.k=k;$("fields").append(h,t,a);
+  b.onclick=()=>{
+    if(!dict)return;
+    if(dict.active()){const same=target===t;dict.stop();if(same)return}
+    target=t;$("err").textContent="";
+    dict.start({language:$("lang").value}).catch(e=>{if(e.code!=="stopped")$("err").textContent="Voice typing did not start ("+e.code+"). Use your keyboard microphone."});
+  };
+});
+function attachBox(box){
+  const k=box.dataset.k,r=el("div",null,"row");r.style.marginTop="6px";
+  for(const [label,inp] of [["📷 Take photo","cfile"],["🖼 Gallery","pfile"],["🎥 Record","rfile"],["🎞 Video file","vfile"]]){
+    const b=el("button",label,"mic");b.type="button";
+    b.onclick=()=>{if(!$("consent").checked){$("err").textContent="";$("consentbox").scrollIntoView({block:"center"});$("consentbox").style.borderColor="var(--bad)";return}
+      pendingKey=k;inp==="cfile"?openCam():$(inp).click()};
+    r.append(b)}
+  box.append(r,el("div",null,"tray"),el("div",null,"thumbs"),el("div",null,"msg"));
+}
+document.querySelectorAll(".att").forEach(attachBox);
+$("consent").onchange=()=>$("consentbox").style.borderColor="";
+const keyOf=m=>FIELDS.some(f=>f[0]===m.k)?m.k:"";
+const boxFor=k=>document.querySelector('.att[data-k="'+k+'"]');
+let specs=[];
+// The viewer's own names for a department, plus any already used on saved cases.
+const namesFor=d=>[...new Set([...specs.filter(x=>x.dept===d).map(x=>x.name),...cases.filter(c=>c.dept===d&&c.spec).map(c=>c.spec)])].sort((a,b)=>a.localeCompare(b));
+function fillSpec(v){
+  const list=namesFor($("dept").value);if(v&&!list.includes(v))list.push(v);
+  $("spec").textContent="";
+  [["","—"],...list.map(x=>[x,x])].forEach(([val,n])=>{const o=el("option",n);o.value=val;$("spec").append(o)});
+  $("spec").value=v||"";
+}
+$("dept").onchange=()=>fillSpec("");
+async function addSpec(dept,input,msg){
+  const name=input.value.trim();msg.textContent="";
+  if(!name)return null;
+  if(!db){msg.textContent="Storage is not connected yet.";return null}
+  const old=specs.find(x=>x.dept===dept&&x.name.toLowerCase()===name.toLowerCase());
+  if(old){input.value="";return old.name}
+  const id=Date.now().toString(36)+Math.random().toString(36).slice(2,7),item={id,dept,name};
+  try{await db.doc(base+"/settings/specs/"+id).set(item)}catch(e){msg.textContent="Not added. Check the internet and try again.";return null}
+  if(!specs.some(x=>x.id===id))specs.push(item);
+  input.value="";return name;
+}
+function renderManage(){
+  const box=$("mlist"),d=$("mdept").value,mine=specs.filter(x=>x.dept===d).sort((a,b)=>a.name.localeCompare(b.name));box.textContent="";
+  if(!mine.length)box.append(el("div","None added yet for this department.","mute"));
+  mine.forEach(x=>{const r=el("div",null,"row");r.style.marginTop="8px";const n=el("span",x.name,"grow");n.dir="auto";
+    const del=el("button","Remove","mic");del.type="button";
+    del.onclick=async()=>{$("merr").textContent="";try{await db.doc(base+"/settings/specs/"+x.id).delete();specs=specs.filter(y=>y.id!==x.id);renderManage();renderList()}catch(e){$("merr").textContent="Not removed. Try again."}};
+    r.append(n,del);box.append(r)});
+}
+$("mdept").onchange=renderManage;
+$("madd").onclick=async()=>{if(await addSpec($("mdept").value,$("mname"),$("merr"))){renderManage();renderList()}};
+$("quickadd").onclick=async()=>{const n=await addSpec($("dept").value,$("quickspec"),$("err"));if(n){fillSpec(n);dirty=true;renderManage();renderList()}};
+let stream=null,shots=0,camBusy=false;
+async function openCam(){
+  if(camBusy||stream)return;camBusy=true;
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment",width:{ideal:1920},height:{ideal:1440}},audio:false});
+    $("camv").srcObject=stream;await $("camv").play();shots=0;$("camn").textContent="0 taken";$("cam").hidden=false;
+  }catch(e){closeCam();$("cfile").click()}
+  camBusy=false;
+}
+function closeCam(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$("cam").hidden=true}
+$("shot").onclick=()=>{
+  const v=$("camv"),k=pendingKey;if(!v.videoWidth)return;
+  const c=document.createElement("canvas");c.width=v.videoWidth;c.height=v.videoHeight;c.getContext("2d").drawImage(v,0,0);
+  $("camn").textContent=(++shots)+" taken";
+  v.style.opacity=.3;setTimeout(()=>v.style.opacity=1,120);
+  c.toBlob(blob=>{if(!blob)return;staged.push({k,blob,type:blob.type,url:URL.createObjectURL(blob),on:true});dirty=true;renderTray()},"image/jpeg",.88);
+};
+$("camdone").onclick=closeCam;
+document.addEventListener("visibilitychange",()=>{if(document.hidden)closeCam()});
+function stopDict(){if(dict&&dict.active())dict.stop()}
+function setupDict(){
+  document.querySelectorAll(".mic").forEach(b=>b.hidden=false);$("dictbar").hidden=false;$("nodict").hidden=true;
+  dict.onFinal(({text})=>{if(!target)return;target.value+=target.value?text:text.trimStart();dirty=true});
+  dict.onState(({state})=>document.querySelectorAll(".mic").forEach(b=>{
+    const on=state!=="idle"&&target&&target.id==="f_"+b.dataset.k;
+    b.classList.toggle("on",!!on);b.textContent=on?"⏹ Stop":"🎤 Speak"}));
+}
+
+// dep and sp say which window is open; null means not chosen yet.
+let dep=null,sp=null,mode="branch";
+// Each window level (all, branch, specialty) remembers its own view.
+const modes=["branch","branch","branch"],level=()=>dep===null?0:sp===null?1:2;
+// A case id starts with the time it was added.
+const addedAt=c=>new Date(parseInt(c.id.slice(0,-5),36));
+function caseCard(c){
+  const b=el("button",null,"card"),t=el("strong",c.title||"Untitled case");t.dir="auto";const n=(c.media||[]).length;
+  b.append(t,el("div",[c.dept,c.spec,c.hospital,c.date,c.age,c.sex,n?"📎 "+n:""].filter(Boolean).join(" · "),"mute"));
+  b.onclick=()=>openCase(c);return b;
+}
+function folder(label,count,open){
+  const b=el("button",null,"card folder"),n=el("strong",label);n.dir="auto";
+  b.append(n,el("span",count+"  ›","mute"));b.onclick=()=>{open();$("q").value="";renderList();scrollTo(0,0)};return b;
+}
+function renderList(){
+  const q=$("q").value.trim().toLowerCase(),box=$("cases");box.textContent="";
+  const inside=cases.filter(c=>(dep===null||c.dept===dep)&&(sp===null||(c.spec||"")===sp));
+  const shown=inside.filter(c=>!q||[c.title,c.dept,c.spec,c.hospital,c.tags,c.date,...FIELDS.map(x=>c[x[0]])].join(" ").toLowerCase().includes(q));
+  $("stitle").textContent=dep===null?"Saved cases":sp===null?dep:sp||"No specialty";mode=modes[level()];
+  $("bybranch").textContent=["By branch","By specialty","All cases"][level()];
+  $("bybranch").classList.toggle("on",mode==="branch");$("bydate").classList.toggle("on",mode==="date");
+  let empty=!shown.length;
+  if(mode==="branch"){
+    if(q||sp!==null)shown.forEach(c=>box.append(caseCard(c)));
+    else if(dep===null){empty=false;DEPTS.forEach(d=>box.append(folder(d,cases.filter(c=>c.dept===d).length,()=>{dep=d})))}
+    else{
+      const names=[...namesFor(dep),""].filter(n=>n||inside.some(c=>!c.spec));
+      names.forEach(n=>box.append(folder(n||"No specialty",inside.filter(c=>(c.spec||"")===n).length,()=>{sp=n})));
+      empty=!names.length}
+  }else{
+    let day="";
+    [...shown].sort((a,b)=>addedAt(b)-addedAt(a)).forEach(c=>{
+      const d=addedAt(c).toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"long",year:"numeric"});
+      if(d!==day){day=d;box.append(el("div","Added "+d,"label"))}
+      box.append(caseCard(c))});
+  }
+  $("tosaved").textContent="📁 Saved cases ("+cases.length+")";
+  if(db){$("state").textContent=!empty?"":q?"No cases match.":"No cases yet."}
+  $("export").hidden=!(dl&&cases.length&&dep===null);
+}
+for(const [id,m] of [["bybranch","branch"],["bydate","date"]])$(id).onclick=()=>{modes[level()]=m;renderList()};
+$("tosaved").onclick=()=>{dep=sp=null;modes[1]=modes[2]="branch";$("q").value="";renderList();show("saved")};
+$("home").onclick=()=>{if(dep===null){show("list");return}if(sp!==null)sp=null;else dep=null;$("q").value="";renderList();scrollTo(0,0)};
+
+function openForm(c){
+  editing=c;removed=[];staged=[];dirty=false;target=null;media=((c&&c.media)||[]).map(m=>({...m}));
+  $("ftitle").textContent=c?"Edit case":"New case";
+  $("dept").value=c?c.dept:DEPTS[0];
+  const now=new Date(),today=new Date(now-now.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+  $("date").value=c?c.date:today;
+  fillSpec(c?c.spec:"");$("quickspec").value="";
+  for(const k of ["title","hospital","age","sex","tags"])$(k).value=c?c[k]||"":"";
+  FIELDS.forEach(([k])=>$("f_"+k).value=c?c[k]||"":"");
+  $("consent").checked=false;$("err").textContent="";showAttach();
+  $("cancel").textContent="← Back";renderThumbs();show("form");
+}
+function showAttach(){$("consentbox").hidden=!assets;document.querySelectorAll(".att").forEach(x=>x.hidden=!assets);
+  document.querySelector('.att[data-k=""]').previousElementSibling.hidden=!assets;document.querySelectorAll(".att .msg").forEach(x=>x.textContent="")}
+function renderTray(){
+  document.querySelectorAll(".att").forEach(att=>{
+    const k=att.dataset.k,tray=att.querySelector(".tray"),mine=staged.filter(p=>p.k===k);tray.textContent="";
+    if(!mine.length)return;
+    const grid=el("div",null,"grid"),row=el("div",null,"row");
+    const ins=el("button","","pri"),more=el("button","📷 Take another"),none=el("button","Discard all");
+    const count=()=>{const n=mine.filter(p=>p.on).length;ins.textContent="Insert selected ("+n+")";ins.disabled=!n};
+    mine.forEach(p=>{const l=el("label"),i=el("img"),c=el("input");i.src=p.url;c.type="checkbox";c.checked=p.on;
+      c.onchange=()=>{p.on=c.checked;count()};l.append(i,c);grid.append(l)});
+    for(const b of [ins,more,none])b.type="button";
+    const clear=()=>{staged=staged.filter(p=>p.k!==k);att.querySelector(".msg").textContent="";renderTray()};
+    ins.onclick=()=>{for(const {on,...m} of mine)if(on){media.push(m);dirty=true}clear();renderThumbs()};
+    more.onclick=()=>{pendingKey=k;openCam()};
+    none.onclick=clear;
+    count();row.append(ins,more,none);
+    tray.append(el("div","Tick the photos to keep, then insert. Unticked ones are dropped.","mute"),grid,row);
+  });
+}
+function renderThumbs(){
+  renderTray();
+  document.querySelectorAll(".att .thumbs").forEach(x=>x.textContent="");
+  media.forEach((m,i)=>{const box=boxFor(keyOf(m)).querySelector(".thumbs");const e=el(m.type.startsWith("video")?"video":"img");e.src=m.id?mediaUrl(m.id):m.url;if(e.tagName==="VIDEO")e.controls=true;
+    const r=el("button","Remove");r.onclick=()=>{if(m.id)removed.push(m.id);media.splice(i,1);dirty=true;renderThumbs()};box.append(e,r)});
+}
+// Redrawing a photo shrinks it and drops location and device data.
+async function shrink(file){
+  const bmp=await createImageBitmap(file),s=Math.min(1,2000/Math.max(bmp.width,bmp.height));
+  const c=document.createElement("canvas");c.width=Math.round(bmp.width*s);c.height=Math.round(bmp.height*s);
+  c.getContext("2d").drawImage(bmp,0,0,c.width,c.height);
+  return new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(),"image/jpeg",.85));
+}
+async function addFiles(input,isVideo){
+  const k=pendingKey,msg=boxFor(k).querySelector(".msg");msg.textContent="";
+  for(const f of [...input.files]){
+    try{
+      if(isVideo&&!["video/mp4","video/webm"].includes(f.type)){msg.textContent="Only MP4 or WebM video can be saved.";continue}
+      if(isVideo&&f.size>32*1048576){msg.textContent="That video is over 32 MB. Trim it and try again.";continue}
+      const blob=isVideo?f:await shrink(f);
+      const item={k,blob,type:blob.type,url:URL.createObjectURL(blob)};
+      if(isVideo)media.push(item);else staged.push({...item,on:true});
+      dirty=true;
+    }catch(e){msg.textContent="Could not read that file."}
+  }
+  input.value="";renderThumbs();
+}
+$("pfile").onchange=()=>addFiles($("pfile"),false);
+$("vfile").onchange=()=>addFiles($("vfile"),true);
+$("cfile").onchange=()=>addFiles($("cfile"),false);
+$("rfile").onchange=()=>addFiles($("rfile"),true);
+
+$("save").onclick=async()=>{
+  if(busy)return;
+  if(!db){$("err").textContent="Storage is not available. Open the link in Chrome.";return}
+  if(!$("title").value.trim()&&!$("f_complaint").value.trim()){$("err").textContent="Add a title or chief complaint.";return}
+  if(staged.length){$("err").textContent="Some photos are waiting. Tap Insert selected or Discard all first.";return}
+  busy=true;$("save").textContent="Saving…";$("save").disabled=true;$("err").textContent="";
+  try{
+    if(dict&&dict.active())await dict.stop();
+    for(const m of media)if(!m.id){const r=await assets.upload(m.blob);m.id=r.id}
+    const id=editing?editing.id:Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+    const doc={id,dept:$("dept").value,spec:$("spec").value,date:$("date").value,updated:Date.now(),media:media.map(m=>({id:m.id,type:m.type,k:m.k||""}))};
+    for(const k of ["title","hospital","age","sex","tags"])doc[k]=$(k).value.trim();
+    FIELDS.forEach(([k])=>doc[k]=$("f_"+k).value.trim());
+    await db.doc(base+"/"+id).set(doc);
+    for(const r of removed)try{await assets.delete(r)}catch(e){}
+    cases=sortCases([doc,...cases.filter(c=>c.id!==id)]);renderList();openCase(doc);
+  }catch(e){$("err").textContent="Not saved ("+(e&&e.code||"error")+"). Your text is still here; the phone may be out of space."}
+  busy=false;$("save").textContent="Save case";$("save").disabled=false;
+};
+$("cancel").onclick=()=>{
+  if(busy)return;
+  if(dirty&&$("cancel").textContent==="← Back"){$("cancel").textContent="Discard changes?";return}
+  editing?openCase(editing):show("list");
+};
+$("form").addEventListener("input",()=>{dirty=true;$("cancel").textContent="← Back"});
+
+function openCase(c){
+  current=c;const d=$("detail");d.textContent="";$("verr").textContent="";$("del").textContent="Delete";
+  const h=el("h1",c.title||"Untitled case");h.dir="auto";h.style.marginTop="12px";
+  d.append(h,el("div",[c.dept,c.spec,c.hospital,c.date,c.age,c.sex].filter(Boolean).join(" · "),"mute"));
+  [...FIELDS,["tags","Tags"],["","Other photos and videos"]].forEach(([k,n])=>{
+    const text=k?c[k]:"",files=k==="tags"?[]:(c.media||[]).filter(m=>keyOf(m)===k);
+    if(!text&&!files.length)return;
+    const box=el("div",null,"card");box.append(el("strong",n));
+    if(text){const p=el("pre",text);p.dir="auto";box.append(p)}
+    files.forEach(m=>{const e=el(m.type.startsWith("video")?"video":"img");e.src=mediaUrl(m.id);if(e.tagName==="VIDEO")e.controls=true;box.append(e)});
+    d.append(box)});
+  $("pptx").hidden=!dl;
+  show("view");
+}
+$("del").onclick=async()=>{
+  if($("del").textContent==="Delete"){$("del").textContent="Tap again to delete";return}
+  const c=current;
+  try{await db.doc(base+"/"+c.id).delete();
+    for(const m of c.media||[])try{await assets.delete(m.id)}catch(e){}
+    cases=cases.filter(x=>x.id!==c.id);renderList();show("saved");
+  }catch(e){$("verr").textContent="Not deleted. Try again."}
+};
+$("new").onclick=()=>openForm(null);
+$("edit").onclick=()=>openForm(current);
+$("back").onclick=()=>{renderList();show("saved")};
+$("q").oninput=renderList;
+$("export").onclick=async()=>{
+  const text=cases.map(c=>[c.title||"Untitled case",[c.dept,c.spec,c.hospital,c.date,c.age,c.sex].filter(Boolean).join(" · "),...[...FIELDS,["tags","Tags"]].filter(([k])=>c[k]).map(([k,n])=>n+": "+c[k])].join("\n")).join("\n\n----------\n\n");
+  try{await dl.save({filename:"case-book.txt",data:text})}catch(e){}
+};
+// PowerPoint export: Times New Roman, dark on white.
+let pptLib;
+const loadPpt=()=>pptLib||(pptLib=new Promise((ok,no)=>{const t=document.createElement("script");t.src="pptxgen.bundle.js";t.onload=()=>ok(window.PptxGenJS);t.onerror=()=>{pptLib=null;t.remove();no(new Error("library"))};document.head.append(t)}));
+const asData=b=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(b)});
+const videoSize=blob=>new Promise(ok=>{const v=document.createElement("video"),u=URL.createObjectURL(blob);
+  const done=()=>{clearTimeout(t);URL.revokeObjectURL(u);ok(v.videoWidth?[v.videoWidth,v.videoHeight]:[16,9])},t=setTimeout(done,5000);
+  v.preload="metadata";v.onloadedmetadata=v.onerror=done;v.src=u});
+function chunks(text){const out=[];let cur="",lines=0;
+  for(const raw of text.split("\n"))for(const part of raw.match(/.{1,450}(\s|$)|.{1,450}/g)||[""]){
+    const n=Math.ceil((part.length||1)/65);
+    if(cur&&lines+n>11){out.push(cur);cur="";lines=0}
+    cur+=(cur?"\n":"")+part.trim();lines+=n}
+  if(cur)out.push(cur);return out}
+async function buildDeck(c){
+  const P=await loadPpt(),ppt=new P();ppt.layout="LAYOUT_WIDE";
+  const F="Times New Roman",NAVY="0B2545";let missed=0;
+  const txt=t=>({fontFace:F,color:"111111",rtlMode:/[\u0600-\u06FF]/.test(t),align:/[\u0600-\u06FF]/.test(t)?"right":"left"});
+  const slide=title=>{const sl=ppt.addSlide();sl.background={color:"FFFFFF"};sl.addShape("rect",{x:0,y:0,w:13.33,h:1.1,fill:{color:NAVY}});
+    sl.addText(title,{x:.5,y:.1,w:12.3,h:.9,fontFace:F,fontSize:30,bold:true,color:"FFFFFF"});return sl};
+  const first=ppt.addSlide();first.background={color:NAVY};
+  // No title, specialty or tags: students have to work these out.
+  first.addText("Clinical case",{x:.8,y:1.8,w:11.7,h:2,fontFace:F,fontSize:44,bold:true,color:"FFFFFF",align:"center"});
+  first.addText([c.age&&"Age: "+c.age,c.sex].filter(Boolean).join(" · "),{x:.8,y:4,w:11.7,h:2,fontFace:F,fontSize:22,color:"FFFFFF",align:"center"});
+  for(const [k,name] of [...FIELDS,["","Other photos and videos"]]){
+    if(k&&c[k])chunks(c[k]).forEach((t,i)=>slide(name+(i?" (continued)":"")).addText(t,{x:.6,y:1.4,w:12.1,h:5.7,fontSize:22,valign:"top",...txt(t)}));
+    // One slide per file: section name in a side panel, the photo or video beside it.
+    for(const m of (c.media||[]).filter(m=>keyOf(m)===k)){
+      try{
+        const isVideo=m.type.startsWith("video");
+        if(isVideo&&m.type!=="video/mp4"){missed++;continue}
+        const r=await fetch(mediaUrl(m.id));if(!r.ok)throw 0;
+        const blob=new Blob([await r.blob()],{type:m.type});
+        const [mw,mh]=isVideo?await videoSize(blob):await createImageBitmap(blob).then(x=>[x.width,x.height]);
+        const side=2.8,area=13.33-side,z=Math.min(area/mw,7.5/mh),w=mw*z,h=mh*z,box={data:await asData(blob),x:side+(area-w)/2,y:(7.5-h)/2,w,h};
+        const sl=ppt.addSlide();sl.background={color:"000000"};
+        sl.addShape("rect",{x:0,y:0,w:side,h:7.5,fill:{color:NAVY}});
+        sl.addText(k?name:"Other",{x:.1,y:0,w:side-.2,h:7.5,fontFace:F,fontSize:26,bold:true,color:"FFFFFF",align:"center",valign:"middle"});
+        if(isVideo)sl.addMedia({type:"video",...box});else sl.addImage(box);
+      }catch(e){missed++}
+    }
+  }
+  return {blob:await ppt.write({outputType:"blob"}),missed};
+}
+$("pptx").onclick=async()=>{
+  const b=$("pptx"),c=current;b.disabled=true;b.textContent="Building…";$("verr").textContent="";
+  try{
+    const {blob,missed}=await buildDeck(c);
+    await dl.save({filename:"Clinical case "+(c.date||"")+".pptx",data:blob});
+    if(missed)$("verr").textContent=missed+" file(s) could not be added to the slides.";
+  }catch(e){$("verr").textContent=e&&e.code==="declined"?"":"Export failed ("+(e&&(e.code||e.message)||"error")+"). Try again, or open the app in Chrome."}
+  b.disabled=false;b.textContent="Export as PowerPoint";
+};
+const sortCases=a=>a.sort((x,y)=>(y.date||"").localeCompare(x.date||"")||y.updated-x.updated);
+
+renderList();renderManage();
+// Everything is kept in this browser (IndexedDB). Nothing is sent anywhere.
+const urls=new Map();let putBlob;
+function mediaUrl(id){return urls.get(id)||""}
+const newKey=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,9);
+async function start(){
+  const idb=await new Promise((ok,no)=>{const r=indexedDB.open("casebook",1);
+    r.onupgradeneeded=()=>{r.result.createObjectStore("docs");r.result.createObjectStore("blobs")};
+    r.onsuccess=()=>ok(r.result);r.onerror=r.onblocked=()=>no(r.error)});
+  const write=(store,fn)=>new Promise((ok,no)=>{const t=idb.transaction(store,"readwrite");fn(t.objectStore(store));t.oncomplete=()=>ok();t.onerror=t.onabort=()=>no(t.error)});
+  const readAll=store=>new Promise((ok,no)=>{const out=[],r=idb.transaction(store).objectStore(store).openCursor();
+    r.onsuccess=()=>{const c=r.result;if(c){out.push([c.key,c.value]);c.continue()}else ok(out)};r.onerror=()=>no(r.error)});
+  for(const [id,blob] of await readAll("blobs"))urls.set(id,URL.createObjectURL(blob));
+  const all=new Map(await readAll("docs")),subs=new Map();
+  const under=c=>[...all].filter(([k])=>k.slice(0,k.lastIndexOf("/"))===c).map(([,v])=>({data:()=>v}));
+  const emit=()=>subs.forEach((f,c)=>f({docs:under(c)}));
+  db={doc:k=>({set:async v=>{await write("docs",o=>o.put(v,k));all.set(k,v);emit()},delete:async()=>{await write("docs",o=>o.delete(k));all.delete(k);emit()}}),
+    collection:c=>({onSnapshot:f=>{subs.set(c,f);f({docs:under(c)})}})};
+  assets={upload:async blob=>{const id=newKey();await write("blobs",o=>o.put(blob,id));urls.set(id,URL.createObjectURL(blob));return {id}},
+    delete:async id=>{await write("blobs",o=>o.delete(id));urls.delete(id)}};
+  putBlob=async(id,blob)=>{await write("blobs",o=>o.put(blob,id));urls.set(id,URL.createObjectURL(blob))};
+  showAttach();
+  base="data/users/local";
+  db.collection(base+"/settings/specs").onSnapshot(q=>{specs=q.docs.map(x=>({...x.data()}));renderManage();renderList()});
+  db.collection(base).onSnapshot(q=>{cases=sortCases(q.docs.map(x=>({...x.data()})));renderList()});
+  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+}
+dl={save:async({filename,data})=>{const u=URL.createObjectURL(data instanceof Blob?data:new Blob([data])),a=document.createElement("a");a.href=u;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)}};
+$("backup").onclick=async()=>{
+  $("bmsg").textContent="Preparing backup…";
+  try{
+    const parts=['{"app":"casebook","docs":',JSON.stringify([...cases.map(c=>[base+"/"+c.id,c]),...specs.map(x=>[base+"/settings/specs/"+x.id,x])]),',"blobs":['];
+    let first=true;
+    for(const c of cases)for(const m of c.media||[]){const b=await (await fetch(mediaUrl(m.id))).blob();
+      parts.push((first?"":",")+JSON.stringify([m.id,await asData(new Blob([b],{type:m.type}))]));first=false}
+    parts.push("]}");
+    await dl.save({filename:"casebook-backup-"+new Date().toISOString().slice(0,10)+".json",data:new Blob(parts,{type:"application/json"})});
+    $("bmsg").textContent="Backup saved to Downloads ("+cases.length+" cases). It holds patient data, so keep it private.";
+  }catch(e){$("bmsg").textContent="Backup failed. The phone may be low on memory or space."}
+};
+$("restore").onclick=()=>$("rsfile").click();
+$("rsfile").onchange=async()=>{
+  const f=$("rsfile").files[0];$("rsfile").value="";if(!f)return;
+  $("bmsg").textContent="Restoring…";
+  try{
+    const data=JSON.parse(await f.text());if(data.app!=="casebook")throw 0;
+    for(const [id,url] of data.blobs)if(!mediaUrl(id))await putBlob(id,await (await fetch(url)).blob());
+    for(const [k,v] of data.docs)await db.doc(k).set(v);
+    $("bmsg").textContent="Backup restored.";
+  }catch(e){$("bmsg").textContent="That file could not be restored."}
+};
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+start().catch(()=>{
+  $("local").textContent="This browser cannot save cases here. Open it in Chrome (not in private mode).";
+  $("local").style.color="var(--bad)";$("new").disabled=true;$("state").textContent="Storage is not available.";
+});
+</script></body></html>

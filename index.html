@@ -63,6 +63,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0;overflow-wrap:anywhere}
 <div class="grow"><div class="label">Age</div><input type="text" id="age"></div>
 <div class="grow"><div class="label">Sex</div><select id="sex"><option value="">—</option><option>Male</option><option>Female</option></select></div></div>
 <div id="dictbar" class="row" style="margin-top:14px" hidden><span class="mute">Voice language</span><select id="lang" class="grow"><option value="en">English</option><option value="ar">العربية</option></select></div>
+<div id="dicterr" class="mute"></div>
 <div id="nodict" class="mute" style="margin-top:14px">To dictate, tap a box and use the microphone on your phone keyboard. Offline voice typing depends on your keyboard settings.</div>
 <div id="consentbox" class="card"><label class="row mute"><input type="checkbox" id="consent"> Consent obtained and patient not identifiable (needed for photos and videos)</label>
 <div class="mute">Video: MP4 or WebM, up to 32 MB each.</div></div>
@@ -166,6 +167,24 @@ $("shot").onclick=()=>{
 };
 $("camdone").onclick=closeCam;
 document.addEventListener("visibilitychange",()=>{if(document.hidden)closeCam()});
+// Voice to text through the browser's own speech recognition (needs internet in Chrome).
+function speechDict(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR)return null;
+  let rec=null,on=false,lang="en",final=()=>{},state=()=>{};
+  const end=()=>{on=false;rec=null;state({state:"idle"})};
+  function listen(){
+    const r=new SR();rec=r;r.lang=lang==="ar"?"ar-IQ":"en-US";r.interimResults=false;r.continuous=false;
+    r.onresult=e=>{if(rec!==r)return;for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)final({text:" "+e.results[i][0].transcript.trim()})};
+    r.onerror=e=>{if(rec!==r||e.error==="no-speech"||e.error==="aborted")return;on=false;
+      $("err").textContent=$("dicterr").textContent=e.error==="network"?"Voice typing needs internet. Offline, use the microphone on your keyboard.":e.error==="not-allowed"?"Allow the microphone for this site, then tap Speak again.":"Voice typing stopped ("+e.error+"). Use your keyboard microphone."};
+    r.onend=()=>{if(rec!==r)return;if(on)listen();else end()};
+    r.start();
+  }
+  return{active:()=>on,onFinal:f=>final=f,onState:f=>state=f,
+    async start(o){lang=o.language;$("dicterr").textContent="";on=true;try{listen()}catch(e){end();throw e}state({state:"listening"})},
+    async stop(){if(rec){const r=rec;end();r.abort()}}};
+}
 function stopDict(){if(dict&&dict.active())dict.stop()}
 function setupDict(){
   document.querySelectorAll(".mic").forEach(b=>b.hidden=false);$("dictbar").hidden=false;$("nodict").hidden=true;
@@ -450,4 +469,5 @@ start().catch(()=>{
   $("local").textContent="This browser cannot save cases here. Open it in Chrome (not in private mode).";
   $("local").style.color="var(--bad)";$("new").disabled=true;$("state").textContent="Storage is not available.";
 });
+dict=speechDict();if(dict)setupDict();
 </script></body></html>

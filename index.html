@@ -62,7 +62,9 @@ pre{white-space:pre-wrap;font:inherit;margin:0;overflow-wrap:anywhere}
 <div class="row"><div class="grow"><div class="label">Date</div><input type="date" id="date"></div>
 <div class="grow"><div class="label">Age</div><input type="text" id="age"></div>
 <div class="grow"><div class="label">Sex</div><select id="sex"><option value="">—</option><option>Male</option><option>Female</option></select></div></div>
-<div id="voicecard" class="card"><div id="voicemsg" class="mute">Offline voice (English): download once with internet, about 100 MB.</div>
+<div id="voicecard" class="card"><div class="label" style="margin-top:0">Voice typing</div>
+<select id="vmode"><option value="online">Online (faster, needs internet)</option><option value="offline">Offline (on this phone, English)</option></select>
+<div id="voicemsg" class="mute">Offline voice (English): download once with internet, about 100 MB.</div>
 <button type="button" id="voiceget">Download offline voice</button></div>
 <div id="dictbar" class="row" style="margin-top:14px" hidden><span class="mute">Voice language</span><select id="lang" class="grow"><option value="en">English</option><option value="ar">العربية</option></select></div>
 <div id="dicterr" class="mute"></div>
@@ -253,17 +255,24 @@ function localDict(){
     },
     cancel(){gen++;if(rec){rec.stop();rec=null}release();set("idle")}};
 }
-function useLocalVoice(){
-  stopDict();dict=localDict();setupDict();
-  $("dictbar").hidden=true;$("voiceget").hidden=true;$("voicemsg").textContent="Offline voice is ready (English). Tap Speak, talk, then Stop.";
+function applyVoice(mode){
+  stopDict();
+  const offline=mode==="offline",ready=!!localStorage.getItem("voice");
+  dict=offline?(ready?localDict():null):speechDict();
+  if(dict)setupDict();else document.querySelectorAll(".mic").forEach(x=>x.hidden=true);
+  $("vmode").value=mode;$("dictbar").hidden=offline||!dict;$("nodict").hidden=!!dict;$("dicterr").textContent="";
+  $("voiceget").hidden=!offline||ready;$("voiceget").disabled=false;
+  $("voicemsg").textContent=!offline?"Your voice may be sent to Google. Do not say names or other patient identifiers."
+    :ready?"Ready. Tap Speak, talk, then Stop. Audio stays on this phone.":"Download once with internet, about 100 MB.";
 }
+$("vmode").onchange=()=>{localStorage.setItem("vmode",$("vmode").value);applyVoice($("vmode").value)};
 $("voiceget").onclick=async()=>{
   $("voiceget").disabled=true;$("voicemsg").textContent="Downloading… keep this page open.";
   try{
     if(!navigator.serviceWorker.controller)await new Promise(ok=>{navigator.serviceWorker.addEventListener("controllerchange",ok,{once:true});setTimeout(ok,5000)});
     await askStt(null);localStorage.setItem("voice","1");
     if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
-    useLocalVoice();
+    localStorage.setItem("vmode","offline");applyVoice("offline");
   }catch(e){$("voiceget").disabled=false;$("voicemsg").textContent="Download failed ("+e.message+"). Check the internet and try again."}
 };
 function stopDict(){if(dict&&dict.active())(dict.cancel||dict.stop)()}
@@ -551,5 +560,6 @@ start().catch(()=>{
   $("local").textContent="This browser cannot save cases here. Open it in Chrome (not in private mode).";
   $("local").style.color="var(--bad)";$("new").disabled=true;$("state").textContent="Storage is not available.";
 });
-if(localStorage.getItem("voice"))useLocalVoice();else{dict=speechDict();if(dict)setupDict()}
+if(!speechDict())$("vmode").querySelector('[value="online"]').remove();
+applyVoice(!speechDict()?"offline":localStorage.getItem("vmode")||(localStorage.getItem("voice")?"offline":"online"));
 </script></body></html>
